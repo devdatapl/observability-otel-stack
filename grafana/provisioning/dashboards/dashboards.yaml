@@ -1,0 +1,10 @@
+apiVersion: 1
+
+providers:
+  - name: shop
+    folder: Shop
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false   # dashboards are code; edits go through Git
+    options:
+      path: /var/lib/grafana/dashboards

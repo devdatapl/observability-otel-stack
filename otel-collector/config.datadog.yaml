@@ -1,0 +1,29 @@
+# Overlay for Datadog. Merged on top of config.yaml:
+#   otelcol-contrib --config config.yaml --config config.datadog.yaml
+# Maps are merged, lists are replaced, so the pipelines below list all exporters.
+# The application is not touched: switching backends is a collector change only.
+
+exporters:
+  datadog:
+    api:
+      key: ${env:DD_API_KEY}
+      site: ${env:DD_SITE}
+
+connectors:
+  # Computes APM trace metrics (hits, errors, latency) the way the Datadog Agent would.
+  datadog/connector: {}
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/env, batch]
+      exporters: [otlp_grpc/jaeger, span_metrics, datadog/connector, datadog]
+    metrics/datadog:
+      receivers: [datadog/connector]
+      processors: [memory_limiter, batch]
+      exporters: [datadog]
+    logs:
+      receivers: [file_log/docker, otlp]
+      processors: [memory_limiter, resource/env, batch]
+      exporters: [otlphttp/loki, datadog]

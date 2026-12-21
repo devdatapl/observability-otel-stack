@@ -1,0 +1,143 @@
+# SLOs for shop-api (30-day window)
+#   availability: 99.5 % of requests are not 5xx           -> error budget 0.5 %
+#   latency:      95 % of requests complete within 250 ms   -> budget 5 %
+#
+# Alerting follows the multi-window, multi-burn-rate approach from the Google
+# SRE Workbook: a long window proves the burn is significant, a short window
+# makes the alert resolve quickly once the problem is fixed.
+#   page:   burn rate 14.4 over 1h AND 5m  (2 % of the monthly budget in 1 h)
+#   ticket: burn rate 6    over 6h AND 30m (5 % of the monthly budget in 6 h)
+groups:
+  - name: shop-api-sli
+    interval: 30s
+    rules:
+      - record: shop_api:error_ratio:rate5m
+        expr: |
+          sum(rate(http_server_requests_total{job="shop-api", route!~"/healthz|/readyz", status=~"5.."}[5m]))
+          /
+          sum(rate(http_server_requests_total{job="shop-api", route!~"/healthz|/readyz"}[5m]))
+      - record: shop_api:error_ratio:rate30m
+        expr: |
+          sum(rate(http_server_requests_total{job="shop-api", route!~"/healthz|/readyz", status=~"5.."}[30m]))
+          /
+          sum(rate(http_server_requests_total{job="shop-api", route!~"/healthz|/readyz"}[30m]))
+      - record: shop_api:error_ratio:rate1h
+        expr: |
+          sum(rate(http_server_requests_total{job="shop-api", route!~"/healthz|/readyz", status=~"5.."}[1h]))
+          /
+          sum(rate(http_server_requests_total{job="shop-api", route!~"/healthz|/readyz"}[1h]))
+      - record: shop_api:error_ratio:rate6h
+        expr: |
+          sum(rate(http_server_requests_total{job="shop-api", route!~"/healthz|/readyz", status=~"5.."}[6h]))
+          /
+          sum(rate(http_server_requests_total{job="shop-api", route!~"/healthz|/readyz"}[6h]))
+      - record: shop_api:slow_ratio:rate5m
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="shop-api", route!~"/healthz|/readyz", le="0.25"}[5m]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="shop-api", route!~"/healthz|/readyz"}[5m]))
+          )
+      - record: shop_api:slow_ratio:rate30m
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="shop-api", route!~"/healthz|/readyz", le="0.25"}[30m]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="shop-api", route!~"/healthz|/readyz"}[30m]))
+          )
+      - record: shop_api:slow_ratio:rate1h
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="shop-api", route!~"/healthz|/readyz", le="0.25"}[1h]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="shop-api", route!~"/healthz|/readyz"}[1h]))
+          )
+      - record: shop_api:slow_ratio:rate6h
+        expr: |
+          1 - (
+            sum(rate(http_server_request_duration_seconds_bucket{job="shop-api", route!~"/healthz|/readyz", le="0.25"}[6h]))
+            /
+            sum(rate(http_server_request_duration_seconds_count{job="shop-api", route!~"/healthz|/readyz"}[6h]))
+          )
+
+  - name: shop-api-slo-alerts
+    rules:
+      - alert: ShopApiErrorBudgetBurnFast
+        expr: |
+          shop_api:error_ratio:rate1h > (14.4 * 0.005)
+          and
+          shop_api:error_ratio:rate5m > (14.4 * 0.005)
+        for: 2m
+        labels:
+          severity: page
+          slo: availability
+        annotations:
+          summary: "shop-api is burning its error budget 14x faster than sustainable"
+          description: "5xx ratio over 1h is {{ $value | humanizePercentage }} (SLO allows 0.5 %)."
+          runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#availability"
+
+      - alert: ShopApiErrorBudgetBurnSlow
+        expr: |
+          shop_api:error_ratio:rate6h > (6 * 0.005)
+          and
+          shop_api:error_ratio:rate30m > (6 * 0.005)
+        for: 15m
+        labels:
+          severity: ticket
+          slo: availability
+        annotations:
+          summary: "shop-api error budget is burning steadily"
+          description: "5xx ratio over 6h is {{ $value | humanizePercentage }}."
+          runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#availability"
+
+      - alert: ShopApiLatencyBudgetBurnFast
+        expr: |
+          shop_api:slow_ratio:rate1h > (14.4 * 0.05)
+          and
+          shop_api:slow_ratio:rate5m > (14.4 * 0.05)
+        for: 2m
+        labels:
+          severity: page
+          slo: latency
+        annotations:
+          summary: "shop-api latency SLO: most requests are slower than 250 ms"
+          description: "{{ $value | humanizePercentage }} of requests over 1h exceeded 250 ms (SLO allows 5 %)."
+          runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#latency"
+
+      - alert: ShopApiLatencyBudgetBurnSlow
+        expr: |
+          shop_api:slow_ratio:rate6h > (6 * 0.05)
+          and
+          shop_api:slow_ratio:rate30m > (6 * 0.05)
+        for: 15m
+        labels:
+          severity: ticket
+          slo: latency
+        annotations:
+          summary: "shop-api latency budget is burning steadily"
+          description: "{{ $value | humanizePercentage }} of requests over 6h exceeded 250 ms."
+          runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#latency"
+
+      - alert: ShopApiTargetDown
+        expr: up{job="shop-api"} == 0
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: "Prometheus cannot scrape shop-api"
+          description: "No metrics means no SLO evaluation; treat as an outage until proven otherwise."
+          runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#target-down"
+
+  - name: telemetry-pipeline
+    rules:
+      - alert: OtelCollectorDroppingData
+        expr: |
+          sum by (job) (rate(otelcol_exporter_send_failed_spans_total[5m])) > 0
+          or
+          sum by (job) (rate(otelcol_exporter_send_failed_log_records_total[5m])) > 0
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "OpenTelemetry Collector fails to export telemetry"
+          description: "Missing traces or logs make incidents harder to debug; check backend connectivity."

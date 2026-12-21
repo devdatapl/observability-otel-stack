@@ -1,0 +1,103 @@
+# Local observability lab around shop-api.
+#   docker compose up -d
+#   Grafana http://localhost:3000 · Prometheus :9090 · Jaeger :16686 · Alertmanager :9093
+#
+# Datadog instead of / in addition to the local backends:
+#   DD_API_KEY=... docker compose -f docker-compose.yml -f docker-compose.datadog.yml up -d
+
+x-logging: &app-logging
+  driver: json-file
+  options:
+    # Copies the compose service label into each log line, so the collector
+    # can tell which container a line belongs to.
+    labels: com.docker.compose.service
+    max-size: 10m
+
+services:
+  shop-api:
+    image: ${SHOP_API_IMAGE:-ghcr.io/golvoaz/cloud-native-service-cicd:main}
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      DEPLOY_ENV: local
+      # Set to e.g. 400 to reproduce the latency incident from the runbook.
+      SIMULATED_LATENCY_MS: ${SIMULATED_LATENCY_MS:-0}
+    ports: ["8080:8080"]
+    logging: *app-logging
+    read_only: true
+    depends_on: [otel-collector]
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.165.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    # Reading /var/lib/docker/containers requires root. Local lab only; in
+    # Kubernetes the collector DaemonSet reads /var/log/pods instead.
+    user: "0"
+    volumes:
+      - ./otel-collector/config.yaml:/etc/otelcol/config.yaml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    depends_on: [jaeger, loki]
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports: ["16686:16686"]
+
+  loki:
+    image: grafana/loki:3.7.10
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki-data:/loki
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=3d
+      - --web.enable-lifecycle
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+    ports: ["9090:9090"]
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.0
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports: ["9093:9093"]
+
+  # Prints every alert notification, so routing can be verified without Teams/Slack.
+  alert-sink:
+    image: python:3.13-slim
+    command: ["python", "/srv/alert_sink.py"]
+    volumes:
+      - ./alertmanager/alert_sink.py:/srv/alert_sink.py:ro
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me}
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on: [prometheus, loki, jaeger]
+
+  # docker compose --profile load run --rm k6
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [load]
+    command: ["run", "/scripts/load-test.js"]
+    environment:
+      BASE_URL: http://shop-api:8080
+    volumes:
+      - ./k6:/scripts:ro
+
+volumes:
+  loki-data:

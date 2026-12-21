@@ -1,0 +1,131 @@
+# Vendor-neutral pipeline: the application only speaks OTLP and writes JSON to
+# stdout. Where the data ends up is decided here, not in application code.
+#
+#   traces  : OTLP  -> Jaeger            + span_metrics (RED metrics from spans)
+#   metrics : span_metrics -> Prometheus exporter (scraped by Prometheus)
+#   logs    : docker json logs -> parsed, trace-correlated -> Loki (native OTLP)
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+  file_log/docker:
+    include: [/var/lib/docker/containers/*/*-json.log]
+    start_at: end
+    operators:
+      # 1) Docker json-file envelope: {"log": "...", "stream": "...", "attrs": {...}, "time": "..."}
+      - type: json_parser
+        id: docker
+        timestamp:
+          parse_from: attributes.time
+          layout_type: gotime
+          layout: "2006-01-02T15:04:05.999999999Z07:00"
+      # 2) Keep only containers that opted in via the compose service label.
+      - type: filter
+        expr: 'attributes.attrs == nil or attributes.attrs["com.docker.compose.service"] != "shop-api"'
+      - type: move
+        from: attributes.attrs["com.docker.compose.service"]
+        to: resource["service.name"]
+      # 3) Application log line is JSON as well (see logging_config.py in the service repo).
+      - type: json_parser
+        id: app
+        parse_from: attributes.log
+        if: 'attributes.log matches "^\\s*\\{"'
+        severity:
+          parse_from: attributes.level
+      - type: trace_parser
+        if: 'attributes.trace_id != nil'
+        trace_id:
+          parse_from: attributes.trace_id
+        span_id:
+          parse_from: attributes.span_id
+      # Body = the human-readable message; structured fields stay attributes.
+      - type: move
+        if: 'attributes.msg == nil'
+        from: attributes.log
+        to: body
+      - type: move
+        if: 'attributes.msg != nil'
+        from: attributes.msg
+        to: body
+      # Drop the envelope and fields that are now first-class record fields.
+      - type: remove
+        field: attributes.attrs
+      - type: remove
+        field: attributes.time
+      - type: remove
+        if: 'attributes.log != nil'
+        field: attributes.log
+      - type: remove
+        if: 'attributes.trace_id != nil'
+        field: attributes.trace_id
+      - type: remove
+        if: 'attributes.span_id != nil'
+        field: attributes.span_id
+
+processors:
+  # First in every pipeline: refuse data before the process runs out of memory.
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 25
+  batch:
+    send_batch_size: 1024
+    timeout: 5s
+  resource/env:
+    attributes:
+      - key: deployment.environment.name
+        value: local
+        action: upsert
+
+connectors:
+  span_metrics:
+    histogram:
+      explicit:
+        buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2.5s, 5s]
+    dimensions:
+      - name: http.route
+      - name: http.response.status_code
+    metrics_flush_interval: 15s
+
+exporters:
+  otlp_grpc/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp
+  prometheus:
+    endpoint: 0.0.0.0:8889
+
+service:
+  extensions: [health_check]
+  telemetry:
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/env, batch]
+      exporters: [otlp_grpc/jaeger, span_metrics]
+    metrics/spanmetrics:
+      receivers: [span_metrics]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus]
+    logs:
+      receivers: [file_log/docker, otlp]
+      processors: [memory_limiter, resource/env, batch]
+      exporters: [otlphttp/loki]

@@ -1,0 +1,12 @@
+# Overlay: also export traces, logs and APM stats to Datadog.
+# Requires DD_API_KEY in the environment; never commit it.
+services:
+  otel-collector:
+    command:
+      - --config=/etc/otelcol/config.yaml
+      - --config=/etc/otelcol/config.datadog.yaml
+    environment:
+      DD_API_KEY: ${DD_API_KEY:?set DD_API_KEY}
+      DD_SITE: ${DD_SITE:-datadoghq.eu}
+    volumes:
+      - ./otel-collector/config.datadog.yaml:/etc/otelcol/config.datadog.yaml:ro

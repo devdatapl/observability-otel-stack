@@ -1,0 +1,95 @@
+# promtool test rules tests/slo.test.yml
+rule_files:
+  - ../rules/slo.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 10 % of requests fail -> both availability burn alerts fire.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_total{job="shop-api", route="/api/v1/items", status="200"}'
+        values: '0+90x120'
+      - series: 'http_server_requests_total{job="shop-api", route="/api/v1/items", status="500"}'
+        values: '0+10x120'
+      # probe traffic must not dilute the error ratio
+      - series: 'http_server_requests_total{job="shop-api", route="/healthz", status="200"}'
+        values: '0+1000x120'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: ShopApiErrorBudgetBurnFast
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              slo: availability
+            exp_annotations:
+              summary: "shop-api is burning its error budget 14x faster than sustainable"
+              description: "5xx ratio over 1h is 10% (SLO allows 0.5 %)."
+              runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#availability"
+      - eval_time: 70m
+        alertname: ShopApiErrorBudgetBurnSlow
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              slo: availability
+            exp_annotations:
+              summary: "shop-api error budget is burning steadily"
+              description: "5xx ratio over 6h is 10%."
+              runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#availability"
+
+  # 0.2 % errors: within budget, nothing fires.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_total{job="shop-api", route="/api/v1/items", status="200"}'
+        values: '0+998x120'
+      - series: 'http_server_requests_total{job="shop-api", route="/api/v1/items", status="500"}'
+        values: '0+2x120'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: ShopApiErrorBudgetBurnFast
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: ShopApiErrorBudgetBurnSlow
+        exp_alerts: []
+
+  # 80 % of requests slower than 250 ms -> latency page.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_bucket{job="shop-api", route="/api/v1/reports/inventory-value", le="0.25"}'
+        values: '0+20x120'
+      - series: 'http_server_request_duration_seconds_count{job="shop-api", route="/api/v1/reports/inventory-value"}'
+        values: '0+100x120'
+    promql_expr_test:
+      - expr: shop_api:slow_ratio:rate5m
+        eval_time: 30m
+        exp_samples:
+          - labels: 'shop_api:slow_ratio:rate5m'
+            value: 0.8
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: ShopApiLatencyBudgetBurnFast
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              slo: latency
+            exp_annotations:
+              summary: "shop-api latency SLO: most requests are slower than 250 ms"
+              description: "80% of requests over 1h exceeded 250 ms (SLO allows 5 %)."
+              runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#latency"
+
+  - interval: 1m
+    input_series:
+      - series: 'up{job="shop-api", instance="shop-api:8080"}'
+        values: '1 1 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ShopApiTargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              job: shop-api
+              instance: shop-api:8080
+            exp_annotations:
+              summary: "Prometheus cannot scrape shop-api"
+              description: "No metrics means no SLO evaluation; treat as an outage until proven otherwise."
+              runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#target-down"
