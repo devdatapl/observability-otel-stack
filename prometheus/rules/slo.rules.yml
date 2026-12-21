@@ -74,7 +74,7 @@ groups:
         annotations:
           summary: "shop-api is burning its error budget 14x faster than sustainable"
           description: "5xx ratio over 1h is {{ $value | humanizePercentage }} (SLO allows 0.5 %)."
-          runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#availability"
+          runbook_url: "https://github.com/devdatapl/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#availability"
 
       - alert: ShopApiErrorBudgetBurnSlow
         expr: |
@@ -88,7 +88,7 @@ groups:
         annotations:
           summary: "shop-api error budget is burning steadily"
           description: "5xx ratio over 6h is {{ $value | humanizePercentage }}."
-          runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#availability"
+          runbook_url: "https://github.com/devdatapl/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#availability"
 
       - alert: ShopApiLatencyBudgetBurnFast
         expr: |
@@ -102,7 +102,7 @@ groups:
         annotations:
           summary: "shop-api latency SLO: most requests are slower than 250 ms"
           description: "{{ $value | humanizePercentage }} of requests over 1h exceeded 250 ms (SLO allows 5 %)."
-          runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#latency"
+          runbook_url: "https://github.com/devdatapl/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#latency"
 
       - alert: ShopApiLatencyBudgetBurnSlow
         expr: |
@@ -116,7 +116,7 @@ groups:
         annotations:
           summary: "shop-api latency budget is burning steadily"
           description: "{{ $value | humanizePercentage }} of requests over 6h exceeded 250 ms."
-          runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#latency"
+          runbook_url: "https://github.com/devdatapl/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#latency"
 
       - alert: ShopApiTargetDown
         expr: up{job="shop-api"} == 0
@@ -126,7 +126,7 @@ groups:
         annotations:
           summary: "Prometheus cannot scrape shop-api"
           description: "No metrics means no SLO evaluation; treat as an outage until proven otherwise."
-          runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#target-down"
+          runbook_url: "https://github.com/devdatapl/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#target-down"
 
   - name: telemetry-pipeline
     rules:

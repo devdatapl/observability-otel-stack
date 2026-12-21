@@ -25,7 +25,7 @@ tests:
             exp_annotations:
               summary: "shop-api is burning its error budget 14x faster than sustainable"
               description: "5xx ratio over 1h is 10% (SLO allows 0.5 %)."
-              runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#availability"
+              runbook_url: "https://github.com/devdatapl/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#availability"
       - eval_time: 70m
         alertname: ShopApiErrorBudgetBurnSlow
         exp_alerts:
@@ -35,7 +35,7 @@ tests:
             exp_annotations:
               summary: "shop-api error budget is burning steadily"
               description: "5xx ratio over 6h is 10%."
-              runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#availability"
+              runbook_url: "https://github.com/devdatapl/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#availability"
 
   # 0.2 % errors: within budget, nothing fires.
   - interval: 1m
@@ -75,7 +75,7 @@ tests:
             exp_annotations:
               summary: "shop-api latency SLO: most requests are slower than 250 ms"
               description: "80% of requests over 1h exceeded 250 ms (SLO allows 5 %)."
-              runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#latency"
+              runbook_url: "https://github.com/devdatapl/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#latency"
 
   - interval: 1m
     input_series:
@@ -92,4 +92,4 @@ tests:
             exp_annotations:
               summary: "Prometheus cannot scrape shop-api"
               description: "No metrics means no SLO evaluation; treat as an outage until proven otherwise."
-              runbook_url: "https://github.com/golvoaz/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#target-down"
+              runbook_url: "https://github.com/devdatapl/observability-otel-stack/blob/main/docs/runbook-shop-api-slo.md#target-down"
