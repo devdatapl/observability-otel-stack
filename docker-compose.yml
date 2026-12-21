@@ -64,7 +64,7 @@ services:
     ports: ["9090:9090"]
 
   alertmanager:
-    image: prom/alertmanager:v0.35.0
+    image: prom/alertmanager:v0.35.1
     command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
     volumes:
       - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
