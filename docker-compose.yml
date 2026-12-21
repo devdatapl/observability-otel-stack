@@ -28,7 +28,7 @@ services:
     depends_on: [otel-collector]
 
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.165.0
+    image: otel/opentelemetry-collector-contrib:0.167.0
     command: ["--config=/etc/otelcol/config.yaml"]
     # Reading /var/lib/docker/containers requires root. Local lab only; in
     # Kubernetes the collector DaemonSet reads /var/log/pods instead.
