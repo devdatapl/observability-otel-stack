@@ -1,0 +1,59 @@
+name: validate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  PROMETHEUS_VERSION: "3.16.0"
+  ALERTMANAGER_VERSION: "0.35.0"
+  OTELCOL_VERSION: "0.165.0"
+
+jobs:
+  config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install promtool, amtool, otelcol-contrib
+        run: |
+          curl -sSL "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/prometheus-${PROMETHEUS_VERSION}.linux-amd64.tar.gz" \
+            | tar xz --strip-components=1 --wildcards '*/promtool'
+          curl -sSL "https://github.com/prometheus/alertmanager/releases/download/v${ALERTMANAGER_VERSION}/alertmanager-${ALERTMANAGER_VERSION}.linux-amd64.tar.gz" \
+            | tar xz --strip-components=1 --wildcards '*/amtool'
+          curl -sSL "https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v${OTELCOL_VERSION}/otelcol-contrib_${OTELCOL_VERSION}_linux_amd64.tar.gz" \
+            | tar xz otelcol-contrib
+          sudo mv promtool amtool otelcol-contrib /usr/local/bin/
+
+      - name: Prometheus config and rules
+        run: |
+          promtool check config --syntax-only prometheus/prometheus.yml
+          promtool check rules prometheus/rules/*.yml
+
+      # Alerts are code, so they get unit tests: a refactoring of a recording
+      # rule cannot silently stop a page from firing.
+      - name: Alert unit tests
+        run: promtool test rules prometheus/tests/*.yml
+
+      - name: Alertmanager config
+        run: amtool check-config alertmanager/alertmanager.yml
+
+      - name: Collector config (local backends and Datadog overlay)
+        env:
+          DD_API_KEY: dummy
+          DD_SITE: datadoghq.eu
+        run: |
+          otelcol-contrib validate --config otel-collector/config.yaml
+          otelcol-contrib validate --config otel-collector/config.yaml --config otel-collector/config.datadog.yaml
+
+      - name: Dashboards are valid JSON
+        run: for f in grafana/dashboards/*.json; do jq empty "$f"; done
+
+      - name: Compose file
+        run: |
+          docker compose config --quiet
+          DD_API_KEY=dummy docker compose -f docker-compose.yml -f docker-compose.datadog.yml config --quiet
