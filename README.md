@@ -5,6 +5,10 @@ pipeline, Prometheus + Alertmanager, Jaeger, Loki and Grafana, **SLO-based burn-
 with unit tests**, a k6 load test and a runbook for an incident drill. The same collector
 config can export to **Datadog** through an overlay, without touching the application.
 
+![Output of the checks in observability-otel-stack](docs/images/demo.png)
+
+*The alert rules have unit tests, like code. From the CI log, shortened.*
+
 ## Architecture
 
 ```mermaid
