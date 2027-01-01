@@ -72,7 +72,7 @@ services:
 
   # Prints every alert notification, so routing can be verified without Teams/Slack.
   alert-sink:
-    image: python:3.13-slim
+    image: python:3.15-slim
     command: ["python", "/srv/alert_sink.py"]
     volumes:
       - ./alertmanager/alert_sink.py:/srv/alert_sink.py:ro
